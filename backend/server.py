@@ -91,33 +91,64 @@ async def get_moon_data(request: MoonDataRequest):
         # Get current date/time
         now = datetime.utcnow()
         
-        # Get moon illumination data
-        moon_illum = suncalc.getMoonIllumination(now)
+        # Create observer at the given location
+        observer = ephem.Observer()
+        observer.lat = str(request.latitude)
+        observer.lon = str(request.longitude)
+        observer.date = now
         
-        # Get moon times (rise/set)
-        moon_times = suncalc.getMoonTimes(now, request.latitude, request.longitude)
+        # Create moon object
+        moon = ephem.Moon(observer)
         
-        # Extract phase (0 to 1)
-        phase = moon_illum['phase']
+        # Calculate moon phase (0 to 1, where 0=new, 0.5=full, 1=new)
+        # ephem gives phase as illuminated fraction (0 to 1)
+        illumination = moon.moon_phase * 100
         
-        # Calculate illumination percentage
-        illumination = moon_illum['fraction'] * 100
+        # Calculate the phase angle to determine where we are in the cycle
+        # We need to calculate the elongation to get the phase
+        sun = ephem.Sun(observer)
         
-        # Calculate moon age in days (full lunar cycle is ~29.53 days)
+        # Calculate elongation (angle between sun and moon)
+        elongation = float(ephem.separation(sun, moon))
+        
+        # Convert elongation to phase (0 to 1)
+        # 0 degrees = new moon (0), 180 degrees = full moon (0.5)
+        phase = elongation / (2 * math.pi)
+        
+        # Determine if moon is waxing or waning
+        # Calculate positions for next day
+        observer.date = ephem.Date(now) + 1
+        moon_tomorrow = ephem.Moon(observer)
+        
+        # If illumination is increasing, it's waxing
+        if moon_tomorrow.moon_phase > moon.moon_phase:
+            # Waxing: phase 0 to 0.5
+            phase = phase / 2
+        else:
+            # Waning: phase 0.5 to 1
+            phase = 0.5 + (phase / 2)
+        
+        # Reset observer date
+        observer.date = now
+        
+        # Calculate moon age in days
         age = phase * 29.53059
         
         # Get phase name
         phase_name = get_phase_name(phase)
         
-        # Format moonrise and moonset times
-        moonrise = None
-        moonset = None
+        # Calculate moonrise and moonset times
+        try:
+            moonrise_time = observer.next_rising(moon)
+            moonrise = ephem.Date(moonrise_time).datetime().isoformat()
+        except (ephem.CircumpolarError, ephem.AlwaysUpError, ephem.NeverUpError):
+            moonrise = None
         
-        if 'rise' in moon_times and moon_times['rise']:
-            moonrise = moon_times['rise'].isoformat()
-        
-        if 'set' in moon_times and moon_times['set']:
-            moonset = moon_times['set'].isoformat()
+        try:
+            moonset_time = observer.next_setting(moon)
+            moonset = ephem.Date(moonset_time).datetime().isoformat()
+        except (ephem.CircumpolarError, ephem.AlwaysUpError, ephem.NeverUpError):
+            moonset = None
         
         return MoonDataResponse(
             phase=phase,
