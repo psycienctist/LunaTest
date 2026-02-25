@@ -38,8 +38,8 @@ class StatusCheckCreate(BaseModel):
     client_name: str
 
 class MoonDataRequest(BaseModel):
-    latitude: float
-    longitude: float
+    latitude: float = Field(..., ge=-90, le=90, description="Latitude in degrees (-90 to 90)")
+    longitude: float = Field(..., ge=-180, le=180, description="Longitude in degrees (-180 to 180)")
 
 class MoonDataResponse(BaseModel):
     phase: float  # 0 to 1
