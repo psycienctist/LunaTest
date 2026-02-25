@@ -6,7 +6,7 @@ import {
   ActivityIndicator,
   ScrollView,
   StatusBar,
-  Alert,
+  RefreshControl,
   Dimensions,
 } from 'react-native';
 import * as Location from 'expo-location';
@@ -15,13 +15,13 @@ import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withRepeat,
-  withTiming,
   withSequence,
+  withTiming,
   Easing,
 } from 'react-native-reanimated';
 
 const EXPO_PUBLIC_BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
-const { width, height } = Dimensions.get('window');
+const { width } = Dimensions.get('window');
 
 interface MoonData {
   phase: number;
@@ -38,7 +38,6 @@ const MoonVisualization = ({ phase, illumination }: { phase: number; illuminatio
   const glowOpacity = useSharedValue(0.6);
 
   useEffect(() => {
-    // Subtle pulsing glow animation
     glowOpacity.value = withRepeat(
       withSequence(
         withTiming(0.8, { duration: 2000, easing: Easing.inOut(Easing.ease) }),
@@ -55,22 +54,18 @@ const MoonVisualization = ({ phase, illumination }: { phase: number; illuminatio
     };
   });
 
-  // Calculate shadow position based on phase
-  // phase: 0 = new moon, 0.5 = full moon, 1 = new moon
   const getShadowPath = () => {
     const centerX = moonSize / 2;
     const centerY = moonSize / 2;
     const radius = moonSize / 2;
 
     if (phase < 0.5) {
-      // Waxing (shadow on left, moving right)
       const shadowWidth = radius * 2 * (1 - phase * 2);
       return {
         cx: centerX - shadowWidth / 2,
         rx: shadowWidth / 2,
       };
     } else {
-      // Waning (shadow on right, moving left)
       const shadowWidth = radius * 2 * ((phase - 0.5) * 2);
       return {
         cx: centerX + shadowWidth / 2,
@@ -86,7 +81,6 @@ const MoonVisualization = ({ phase, illumination }: { phase: number; illuminatio
       <Animated.View style={[styles.glowContainer, glowStyle]}>
         <Svg width={moonSize} height={moonSize}>
           <Defs>
-            {/* Moon surface gradient - 3D effect */}
             <RadialGradient
               id="moonGradient"
               cx="40%"
@@ -100,7 +94,6 @@ const MoonVisualization = ({ phase, illumination }: { phase: number; illuminatio
               <Stop offset="100%" stopColor="#a0a0a0" stopOpacity="1" />
             </RadialGradient>
 
-            {/* Shadow gradient */}
             <RadialGradient
               id="shadowGradient"
               cx="50%"
@@ -111,7 +104,6 @@ const MoonVisualization = ({ phase, illumination }: { phase: number; illuminatio
               <Stop offset="100%" stopColor="#0a1128" stopOpacity="0.7" />
             </RadialGradient>
 
-            {/* Glow gradient */}
             <RadialGradient
               id="glowGradient"
               cx="50%"
@@ -124,7 +116,6 @@ const MoonVisualization = ({ phase, illumination }: { phase: number; illuminatio
             </RadialGradient>
           </Defs>
 
-          {/* Outer glow */}
           <Circle
             cx={moonSize / 2}
             cy={moonSize / 2}
@@ -132,7 +123,6 @@ const MoonVisualization = ({ phase, illumination }: { phase: number; illuminatio
             fill="url(#glowGradient)"
           />
 
-          {/* Moon body */}
           <Circle
             cx={moonSize / 2}
             cy={moonSize / 2}
@@ -140,7 +130,6 @@ const MoonVisualization = ({ phase, illumination }: { phase: number; illuminatio
             fill="url(#moonGradient)"
           />
 
-          {/* Shadow overlay for phase */}
           {phase !== 0.5 && (
             <Ellipse
               cx={shadow.cx}
@@ -156,9 +145,10 @@ const MoonVisualization = ({ phase, illumination }: { phase: number; illuminatio
   );
 };
 
-export default function Index() {
+export default function Home() {
   const [moonData, setMoonData] = useState<MoonData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -170,10 +160,9 @@ export default function Index() {
       setLoading(true);
       setError(null);
 
-      let latitude = 37.7749; // Default: San Francisco
+      let latitude = 37.7749;
       let longitude = -122.4194;
 
-      // Try to get actual location
       try {
         const { status } = await Location.requestForegroundPermissionsAsync();
         
@@ -185,11 +174,9 @@ export default function Index() {
           longitude = location.coords.longitude;
         }
       } catch (locationErr) {
-        // If location fails, continue with default location
         console.log('Using default location');
       }
 
-      // Fetch moon data from backend
       const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/moon-data`, {
         method: 'POST',
         headers: {
@@ -213,6 +200,12 @@ export default function Index() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await fetchMoonData();
+    setRefreshing(false);
   };
 
   const formatTime = (isoString: string | null) => {
@@ -251,17 +244,21 @@ export default function Index() {
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor="#c0c0c0"
+            colors={['#c0c0c0']}
+          />
+        }
       >
-        {/* Title */}
         <Text style={styles.title}>Luna Tick</Text>
 
-        {/* Moon Visualization */}
         <MoonVisualization phase={moonData.phase} illumination={moonData.illumination} />
 
-        {/* Phase Name */}
         <Text style={styles.phaseName}>{moonData.phase_name}</Text>
 
-        {/* Moon Details */}
         <View style={styles.detailsContainer}>
           <View style={styles.detailCard}>
             <Text style={styles.detailLabel}>Illumination</Text>
@@ -274,7 +271,6 @@ export default function Index() {
           </View>
         </View>
 
-        {/* Moonrise and Moonset */}
         <View style={styles.timesContainer}>
           <View style={styles.timeCard}>
             <Text style={styles.timeLabel}>Moonrise</Text>
@@ -289,8 +285,7 @@ export default function Index() {
           </View>
         </View>
 
-        {/* Footer */}
-        <Text style={styles.footer}>Tracking the lunar cycle</Text>
+        <Text style={styles.footer}>Pull to refresh • Tracking the lunar cycle</Text>
       </ScrollView>
     </View>
   );
