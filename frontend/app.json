@@ -13,6 +13,7 @@
       "resizeMode": "contain",
       "backgroundColor": "#0a1128"
     },
+    "jsEngine": "hermes",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.lunatick.app",
