@@ -170,19 +170,24 @@ export default function Index() {
       setLoading(true);
       setError(null);
 
-      // Request location permission
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      
-      if (status !== 'granted') {
-        setError('Location permission is required to show moonrise and moonset times.');
-        setLoading(false);
-        return;
-      }
+      let latitude = 37.7749; // Default: San Francisco
+      let longitude = -122.4194;
 
-      // Get current location
-      const location = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
+      // Try to get actual location
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        
+        if (status === 'granted') {
+          const location = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          });
+          latitude = location.coords.latitude;
+          longitude = location.coords.longitude;
+        }
+      } catch (locationErr) {
+        // If location fails, continue with default location
+        console.log('Using default location');
+      }
 
       // Fetch moon data from backend
       const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/moon-data`, {
@@ -191,8 +196,8 @@ export default function Index() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          latitude: location.coords.latitude,
-          longitude: location.coords.longitude,
+          latitude,
+          longitude,
         }),
       });
 
