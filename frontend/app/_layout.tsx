@@ -55,6 +55,16 @@ export default function Layout() {
           }}
         />
         <Tabs.Screen
+          name="journal"
+          options={{
+            title: 'Journal',
+            headerTitle: 'Moon Journal',
+            tabBarIcon: ({ color, size }) => (
+              <Ionicons name="book" size={size} color={color} />
+            ),
+          }}
+        />
+        <Tabs.Screen
           name="settings"
           options={{
             title: 'Settings',
