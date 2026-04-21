@@ -8,17 +8,12 @@ import {
   StatusBar,
   RefreshControl,
   Dimensions,
+  TextInput,
+  TouchableOpacity,
+  Modal,
 } from 'react-native';
 import * as Location from 'expo-location';
-import Svg, { Defs, RadialGradient, Stop, Circle, Ellipse } from 'react-native-svg';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withRepeat,
-  withSequence,
-  withTiming,
-  Easing,
-} from 'react-native-reanimated';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const EXPO_PUBLIC_BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 const { width } = Dimensions.get('window');
@@ -33,139 +28,115 @@ interface MoonData {
   timestamp: string;
 }
 
-const MoonVisualization = ({ phase, illumination }: { phase: number; illumination: number }) => {
-  const moonSize = width * 0.6;
-  const glowOpacity = useSharedValue(0.6);
+const ZODIAC_SIGNS = [
+  { name: 'Aries', symbol: '♈' },
+  { name: 'Taurus', symbol: '♉' },
+  { name: 'Gemini', symbol: '♊' },
+  { name: 'Cancer', symbol: '♋' },
+  { name: 'Leo', symbol: '♌' },
+  { name: 'Virgo', symbol: '♍' },
+  { name: 'Libra', symbol: '♎' },
+  { name: 'Scorpio', symbol: '♏' },
+  { name: 'Sagittarius', symbol: '♐' },
+  { name: 'Capricorn', symbol: '♑' },
+  { name: 'Aquarius', symbol: '♒' },
+  { name: 'Pisces', symbol: '♓' },
+];
 
-  useEffect(() => {
-    glowOpacity.value = withRepeat(
-      withSequence(
-        withTiming(0.8, { duration: 2000, easing: Easing.inOut(Easing.ease) }),
-        withTiming(0.6, { duration: 2000, easing: Easing.inOut(Easing.ease) })
-      ),
-      -1,
-      false
-    );
-  }, []);
-
-  const glowStyle = useAnimatedStyle(() => {
-    return {
-      opacity: glowOpacity.value,
-    };
-  });
-
-  const getShadowPath = () => {
-    const centerX = moonSize / 2;
-    const centerY = moonSize / 2;
-    const radius = moonSize / 2;
-
-    if (phase < 0.5) {
-      const shadowWidth = radius * 2 * (1 - phase * 2);
-      return {
-        cx: centerX - shadowWidth / 2,
-        rx: shadowWidth / 2,
-      };
-    } else {
-      const shadowWidth = radius * 2 * ((phase - 0.5) * 2);
-      return {
-        cx: centerX + shadowWidth / 2,
-        rx: shadowWidth / 2,
-      };
-    }
-  };
-
-  const shadow = getShadowPath();
-
-  return (
-    <View style={styles.moonContainer}>
-      <Animated.View style={[styles.glowContainer, glowStyle]}>
-        <Svg width={moonSize} height={moonSize}>
-          <Defs>
-            <RadialGradient
-              id="moonGradient"
-              cx="40%"
-              cy="40%"
-              r="60%"
-              fx="30%"
-              fy="30%"
-            >
-              <Stop offset="0%" stopColor="#f0f0f0" stopOpacity="1" />
-              <Stop offset="50%" stopColor="#d0d0d0" stopOpacity="1" />
-              <Stop offset="100%" stopColor="#a0a0a0" stopOpacity="1" />
-            </RadialGradient>
-
-            <RadialGradient
-              id="shadowGradient"
-              cx="50%"
-              cy="50%"
-              r="50%"
-            >
-              <Stop offset="0%" stopColor="#0a1128" stopOpacity="0.95" />
-              <Stop offset="100%" stopColor="#0a1128" stopOpacity="0.7" />
-            </RadialGradient>
-
-            <RadialGradient
-              id="glowGradient"
-              cx="50%"
-              cy="50%"
-              r="50%"
-            >
-              <Stop offset="0%" stopColor="#ffffff" stopOpacity="0.3" />
-              <Stop offset="70%" stopColor="#c0c0c0" stopOpacity="0.2" />
-              <Stop offset="100%" stopColor="#6b5b95" stopOpacity="0" />
-            </RadialGradient>
-          </Defs>
-
-          <Circle
-            cx={moonSize / 2}
-            cy={moonSize / 2}
-            r={moonSize / 2}
-            fill="url(#glowGradient)"
-          />
-
-          <Circle
-            cx={moonSize / 2}
-            cy={moonSize / 2}
-            r={(moonSize / 2) * 0.85}
-            fill="url(#moonGradient)"
-          />
-
-          {phase !== 0.5 && (
-            <Ellipse
-              cx={shadow.cx}
-              cy={moonSize / 2}
-              rx={shadow.rx}
-              ry={(moonSize / 2) * 0.85}
-              fill="url(#shadowGradient)"
-            />
-          )}
-        </Svg>
-      </Animated.View>
-    </View>
-  );
+const PHASE_EMOJI_MAP: { [key: string]: string } = {
+  'New Moon': '🌑',
+  'Waxing Crescent': '🌒',
+  'First Quarter': '🌓',
+  'Waxing Gibbous': '🌔',
+  'Full Moon': '🌕',
+  'Waning Gibbous': '🌖',
+  'Last Quarter': '🌗',
+  'Waning Crescent': '🌘',
 };
 
 export default function Home() {
   const [moonData, setMoonData] = useState<MoonData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [birthDate, setBirthDate] = useState<Date | null>(null);
+  const [showBirthModal, setShowBirthModal] = useState(false);
+  const [nextFullMoon, setNextFullMoon] = useState<Date | null>(null);
+  const [countdown, setCountdown] = useState({ days: 0, hours: 0, mins: 0 });
 
   useEffect(() => {
     fetchMoonData();
+    loadBirthDate();
+    calculateNextFullMoon();
   }, []);
+
+  useEffect(() => {
+    if (nextFullMoon) {
+      const interval = setInterval(() => {
+        updateCountdown();
+      }, 60000); // Update every minute
+      updateCountdown();
+      return () => clearInterval(interval);
+    }
+  }, [nextFullMoon]);
+
+  const loadBirthDate = async () => {
+    try {
+      const stored = await AsyncStorage.getItem('birth_date');
+      if (stored) {
+        setBirthDate(new Date(stored));
+      } else {
+        setShowBirthModal(true);
+      }
+    } catch (err) {
+      console.error('Error loading birth date:', err);
+    }
+  };
+
+  const saveBirthDate = async (date: Date) => {
+    try {
+      await AsyncStorage.setItem('birth_date', date.toISOString());
+      setBirthDate(date);
+      setShowBirthModal(false);
+    } catch (err) {
+      console.error('Error saving birth date:', err);
+    }
+  };
+
+  const calculateNextFullMoon = () => {
+    // Approximate full moon calculation
+    const now = new Date();
+    const lunarCycle = 29.53059; // days
+    const knownFullMoon = new Date('2026-01-13'); // A known full moon
+    const daysSinceKnown = (now.getTime() - knownFullMoon.getTime()) / (1000 * 60 * 60 * 24);
+    const cyclesSince = Math.floor(daysSinceKnown / lunarCycle);
+    const daysInCurrentCycle = daysSinceKnown % lunarCycle;
+    const daysUntilNext = lunarCycle - daysInCurrentCycle;
+    
+    const nextFull = new Date(now.getTime() + daysUntilNext * 24 * 60 * 60 * 1000);
+    setNextFullMoon(nextFull);
+  };
+
+  const updateCountdown = () => {
+    if (!nextFullMoon) return;
+    
+    const now = new Date();
+    const diff = nextFullMoon.getTime() - now.getTime();
+    
+    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+    const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+    const mins = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+    
+    setCountdown({ days, hours, mins });
+  };
 
   const fetchMoonData = async () => {
     try {
       setLoading(true);
-      setError(null);
-
       let latitude = 37.7749;
       let longitude = -122.4194;
 
       try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        
+        const { status } = await Location.getForegroundPermissionsAsync();
         if (status === 'granted') {
           const location = await Location.getCurrentPositionAsync({
             accuracy: Location.Accuracy.Balanced,
@@ -173,7 +144,7 @@ export default function Home() {
           latitude = location.coords.latitude;
           longitude = location.coords.longitude;
         }
-      } catch (locationErr) {
+      } catch (err) {
         console.log('Using default location');
       }
 
@@ -182,21 +153,15 @@ export default function Home() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          latitude,
-          longitude,
-        }),
+        body: JSON.stringify({ latitude, longitude }),
       });
 
-      if (!response.ok) {
-        throw new Error('Failed to fetch moon data');
+      if (response.ok) {
+        const data = await response.json();
+        setMoonData(data);
       }
-
-      const data = await response.json();
-      setMoonData(data);
     } catch (err) {
       console.error('Error fetching moon data:', err);
-      setError(err instanceof Error ? err.message : 'Failed to load moon data');
     } finally {
       setLoading(false);
     }
@@ -208,35 +173,64 @@ export default function Home() {
     setRefreshing(false);
   };
 
-  const formatTime = (isoString: string | null) => {
-    if (!isoString) return 'N/A';
+  const getZodiacSign = (date: Date): { name: string; symbol: string } => {
+    const month = date.getMonth() + 1;
+    const day = date.getDate();
     
-    const date = new Date(isoString);
-    return date.toLocaleTimeString('en-US', {
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true,
-    });
+    if ((month === 3 && day >= 21) || (month === 4 && day <= 19)) return ZODIAC_SIGNS[0];
+    if ((month === 4 && day >= 20) || (month === 5 && day <= 20)) return ZODIAC_SIGNS[1];
+    if ((month === 5 && day >= 21) || (month === 6 && day <= 20)) return ZODIAC_SIGNS[2];
+    if ((month === 6 && day >= 21) || (month === 7 && day <= 22)) return ZODIAC_SIGNS[3];
+    if ((month === 7 && day >= 23) || (month === 8 && day <= 22)) return ZODIAC_SIGNS[4];
+    if ((month === 8 && day >= 23) || (month === 9 && day <= 22)) return ZODIAC_SIGNS[5];
+    if ((month === 9 && day >= 23) || (month === 10 && day <= 22)) return ZODIAC_SIGNS[6];
+    if ((month === 10 && day >= 23) || (month === 11 && day <= 21)) return ZODIAC_SIGNS[7];
+    if ((month === 11 && day >= 22) || (month === 12 && day <= 21)) return ZODIAC_SIGNS[8];
+    if ((month === 12 && day >= 22) || (month === 1 && day <= 19)) return ZODIAC_SIGNS[9];
+    if ((month === 1 && day >= 20) || (month === 2 && day <= 18)) return ZODIAC_SIGNS[10];
+    return ZODIAC_SIGNS[11];
+  };
+
+  const getFullMoonsLived = (birth: Date): number => {
+    const now = new Date();
+    const days = (now.getTime() - birth.getTime()) / (1000 * 60 * 60 * 24);
+    return Math.floor(days / 29.53059);
+  };
+
+  const getForecast = (): { aspect: string; message: string } => {
+    const forecasts = [
+      { aspect: 'TRINE', message: 'Harmony! Today\'s cosmic tide flows perfectly with you.' },
+      { aspect: 'SQUARE', message: 'Tension in the air. The universe is pushing you to grow.' },
+      { aspect: 'OPPOSITION', message: 'Emotions might feel like a tug-of-war. Balance yourself.' },
+      { aspect: 'CONJUNCTION', message: 'High intuition today. Your birth rhythm is peaking.' },
+      { aspect: 'SEXTILE', message: 'Opportunities abound. The stars align in your favor.' },
+    ];
+    
+    return forecasts[Math.floor(Math.random() * forecasts.length)];
   };
 
   if (loading) {
     return (
       <View style={styles.container}>
         <StatusBar barStyle="light-content" />
-        <ActivityIndicator size="large" color="#c0c0c0" />
-        <Text style={styles.loadingText}>Loading celestial data...</Text>
+        <ActivityIndicator size="large" color="#bc8cff" />
       </View>
     );
   }
 
-  if (error || !moonData) {
+  if (!moonData) {
     return (
       <View style={styles.container}>
         <StatusBar barStyle="light-content" />
-        <Text style={styles.errorText}>{error || 'Failed to load moon data'}</Text>
+        <Text style={styles.errorText}>Failed to load moon data</Text>
       </View>
     );
   }
+
+  const sunSign = birthDate ? getZodiacSign(birthDate) : { name: 'Unknown', symbol: '?' };
+  const fullMoons = birthDate ? getFullMoonsLived(birthDate) : 0;
+  const forecast = getForecast();
+  const phaseEmoji = PHASE_EMOJI_MAP[moonData.phase_name] || '🌙';
 
   return (
     <View style={styles.container}>
@@ -248,45 +242,122 @@ export default function Home() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor="#c0c0c0"
-            colors={['#c0c0c0']}
+            tintColor="#bc8cff"
+            colors={['#bc8cff']}
           />
         }
       >
-        <Text style={styles.title}>Luna Tick</Text>
-
-        <MoonVisualization phase={moonData.phase} illumination={moonData.illumination} />
-
-        <Text style={styles.phaseName}>{moonData.phase_name}</Text>
-
-        <View style={styles.detailsContainer}>
-          <View style={styles.detailCard}>
-            <Text style={styles.detailLabel}>Illumination</Text>
-            <Text style={styles.detailValue}>{moonData.illumination}%</Text>
-          </View>
-
-          <View style={styles.detailCard}>
-            <Text style={styles.detailLabel}>Moon Age</Text>
-            <Text style={styles.detailValue}>{moonData.age} days</Text>
-          </View>
-        </View>
-
-        <View style={styles.timesContainer}>
-          <View style={styles.timeCard}>
-            <Text style={styles.timeLabel}>Moonrise</Text>
-            <Text style={styles.timeValue}>{formatTime(moonData.moonrise)}</Text>
-          </View>
-
-          <View style={styles.timeDivider} />
-
-          <View style={styles.timeCard}>
-            <Text style={styles.timeLabel}>Moonset</Text>
-            <Text style={styles.timeValue}>{formatTime(moonData.moonset)}</Text>
+        {/* Header Card */}
+        <View style={styles.headerCard}>
+          <Text style={styles.moonEmoji}>🌙</Text>
+          <Text style={styles.titleMain}>LUNATICK</Text>
+          <Text style={styles.subtitle}>MOON MONITOR</Text>
+          
+          {/* Countdown */}
+          <Text style={styles.countdownLabel}>NEXT FULL MOON</Text>
+          <View style={styles.countdownRow}>
+            <View style={styles.countdownBox}>
+              <Text style={styles.countdownNumber}>{countdown.days}</Text>
+              <Text style={styles.countdownUnit}>DAYS</Text>
+            </View>
+            <View style={styles.countdownBox}>
+              <Text style={styles.countdownNumber}>{countdown.hours}</Text>
+              <Text style={styles.countdownUnit}>HOURS</Text>
+            </View>
+            <View style={styles.countdownBox}>
+              <Text style={styles.countdownNumber}>{countdown.mins}</Text>
+              <Text style={styles.countdownUnit}>MINS</Text>
+            </View>
           </View>
         </View>
 
-        <Text style={styles.footer}>Pull to refresh • Tracking the lunar cycle</Text>
+        {/* Cosmic Chart */}
+        <View style={styles.cosmicCard}>
+          <Text style={styles.cosmicTitle}>YOUR COSMIC CHART</Text>
+          
+          <View style={styles.cosmicRow}>
+            <View style={styles.cosmicItem}>
+              <Text style={styles.cosmicLabel}>SUN SIGN</Text>
+              <Text style={styles.cosmicValue}>{sunSign.symbol} {sunSign.name}</Text>
+            </View>
+            
+            <View style={styles.cosmicItem}>
+              <Text style={styles.cosmicLabel}>MOON SIGN</Text>
+              <Text style={styles.cosmicValue}>{sunSign.symbol} {sunSign.name}</Text>
+            </View>
+            
+            <View style={styles.cosmicItem}>
+              <Text style={styles.cosmicLabel}>LUNAR PHASE</Text>
+              <Text style={styles.cosmicValue}>{phaseEmoji}</Text>
+            </View>
+            
+            <View style={styles.cosmicItem}>
+              <Text style={styles.cosmicLabel}>FULL MOONS</Text>
+              <Text style={styles.cosmicValue}>{fullMoons}</Text>
+            </View>
+          </View>
+
+          {/* Forecast */}
+          <TouchableOpacity onPress={() => setShowBirthModal(true)}>
+            <View style={styles.forecastBox}>
+              <Text style={styles.forecastAspect}>✨ {forecast.aspect} FORECAST</Text>
+              <Text style={styles.forecastMessage}>{forecast.message}</Text>
+            </View>
+          </TouchableOpacity>
+        </View>
+
+        {/* Phase Stats */}
+        <View style={styles.statsRow}>
+          <View style={styles.statCard}>
+            <Text style={styles.statLabel}>PHASE</Text>
+            <Text style={styles.statEmoji}>{phaseEmoji}</Text>
+            <Text style={styles.statName}>{moonData.phase_name.toUpperCase()}</Text>
+          </View>
+          
+          <View style={styles.statCard}>
+            <Text style={styles.statLabel}>GLOW</Text>
+            <Text style={styles.statValue}>{moonData.illumination}%</Text>
+            <Text style={styles.statUnit}>SURFACE</Text>
+          </View>
+          
+          <View style={styles.statCard}>
+            <Text style={styles.statLabel}>AGE</Text>
+            <Text style={styles.statValue}>{moonData.age.toFixed(1)}d</Text>
+            <Text style={styles.statUnit}>CYCLE</Text>
+          </View>
+        </View>
+
+        <Text style={styles.footer}>Pull down to refresh</Text>
       </ScrollView>
+
+      {/* Birth Date Modal */}
+      <Modal
+        visible={showBirthModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowBirthModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Set Your Birth Date</Text>
+            <Text style={styles.modalText}>This helps calculate your cosmic chart</Text>
+            <TouchableOpacity
+              style={styles.modalButton}
+              onPress={() => {
+                saveBirthDate(new Date('1990-01-01'));
+              }}
+            >
+              <Text style={styles.modalButtonText}>Set Default (Jan 1, 1990)</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.modalButton, styles.modalButtonSecondary]}
+              onPress={() => setShowBirthModal(false)}
+            >
+              <Text style={[styles.modalButtonText, { color: '#8a8a8a' }]}>Skip for Now</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -294,118 +365,220 @@ export default function Home() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0a1128',
+    backgroundColor: '#05070a',
   },
   scrollContent: {
+    padding: 16,
+    paddingBottom: 100,
+  },
+  headerCard: {
+    backgroundColor: 'rgba(31, 16, 64, 0.6)',
+    borderRadius: 24,
+    borderWidth: 2,
+    borderColor: '#6b5b95',
+    padding: 24,
     alignItems: 'center',
-    paddingVertical: 60,
-    paddingHorizontal: 24,
+    marginBottom: 16,
   },
-  title: {
-    fontSize: 36,
-    fontWeight: '300',
-    color: '#c0c0c0',
-    marginBottom: 40,
-    letterSpacing: 4,
-  },
-  moonContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginVertical: 32,
-  },
-  glowContainer: {
-    shadowColor: '#c0c0c0',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.8,
-    shadowRadius: 40,
-    elevation: 20,
-  },
-  phaseName: {
-    fontSize: 28,
-    fontWeight: '600',
-    color: '#ffffff',
-    marginTop: 24,
-    marginBottom: 32,
-    textAlign: 'center',
-  },
-  detailsContainer: {
-    flexDirection: 'row',
-    width: '100%',
-    justifyContent: 'space-between',
-    marginBottom: 32,
-    gap: 16,
-  },
-  detailCard: {
-    flex: 1,
-    backgroundColor: 'rgba(107, 91, 149, 0.15)',
-    borderRadius: 16,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(192, 192, 192, 0.2)',
-    alignItems: 'center',
-  },
-  detailLabel: {
-    fontSize: 14,
-    color: '#8a8a8a',
+  moonEmoji: {
+    fontSize: 48,
     marginBottom: 8,
-    textTransform: 'uppercase',
+  },
+  titleMain: {
+    fontSize: 42,
+    fontWeight: '900',
+    color: '#bc8cff',
+    letterSpacing: 8,
+    textAlign: 'center',
+    marginBottom: 4,
+  },
+  subtitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#8a8a8a',
+    letterSpacing: 4,
+    marginBottom: 24,
+  },
+  countdownLabel: {
+    fontSize: 12,
+    color: '#8a8a8a',
+    letterSpacing: 3,
+    marginBottom: 12,
+  },
+  countdownRow: {
+    flexDirection: 'row',
+    gap: 12,
+    width: '100%',
+    justifyContent: 'center',
+  },
+  countdownBox: {
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    borderRadius: 12,
+    padding: 16,
+    minWidth: 90,
+    alignItems: 'center',
+  },
+  countdownNumber: {
+    fontSize: 36,
+    fontWeight: '700',
+    color: '#ffffff',
+    marginBottom: 4,
+  },
+  countdownUnit: {
+    fontSize: 10,
+    color: '#8a8a8a',
     letterSpacing: 1,
   },
-  detailValue: {
+  cosmicCard: {
+    backgroundColor: 'rgba(13, 31, 60, 0.6)',
+    borderRadius: 24,
+    borderWidth: 2,
+    borderColor: '#1f6feb',
+    padding: 20,
+    marginBottom: 16,
+  },
+  cosmicTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#58a6ff',
+    letterSpacing: 3,
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  cosmicRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    flexWrap: 'wrap',
+    gap: 12,
+    marginBottom: 16,
+  },
+  cosmicItem: {
+    alignItems: 'center',
+    minWidth: '22%',
+  },
+  cosmicLabel: {
+    fontSize: 9,
+    color: '#8a8a8a',
+    marginBottom: 4,
+    letterSpacing: 1,
+  },
+  cosmicValue: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  forecastBox: {
+    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#1f6feb',
+  },
+  forecastAspect: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#58a6ff',
+    marginBottom: 8,
+    letterSpacing: 2,
+  },
+  forecastMessage: {
+    fontSize: 14,
+    color: '#e6edf3',
+    lineHeight: 20,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 16,
+  },
+  statCard: {
+    flex: 1,
+    backgroundColor: 'rgba(13, 17, 23, 0.8)',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#30363d',
+    padding: 16,
+    alignItems: 'center',
+  },
+  statLabel: {
+    fontSize: 10,
+    color: '#8a8a8a',
+    marginBottom: 8,
+    letterSpacing: 1,
+  },
+  statEmoji: {
+    fontSize: 32,
+    marginBottom: 4,
+  },
+  statName: {
+    fontSize: 9,
+    color: '#c9d1d9',
+    textAlign: 'center',
+    fontWeight: '600',
+  },
+  statValue: {
     fontSize: 24,
     fontWeight: '700',
-    color: '#c0c0c0',
-  },
-  timesContainer: {
-    flexDirection: 'row',
-    width: '100%',
-    backgroundColor: 'rgba(107, 91, 149, 0.1)',
-    borderRadius: 20,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: 'rgba(192, 192, 192, 0.2)',
-    alignItems: 'center',
-    marginBottom: 40,
-  },
-  timeCard: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  timeDivider: {
-    width: 1,
-    height: 60,
-    backgroundColor: 'rgba(192, 192, 192, 0.3)',
-    marginHorizontal: 16,
-  },
-  timeLabel: {
-    fontSize: 14,
-    color: '#8a8a8a',
-    marginBottom: 8,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-  },
-  timeValue: {
-    fontSize: 22,
-    fontWeight: '600',
     color: '#ffffff',
+    marginBottom: 4,
   },
-  loadingText: {
-    marginTop: 16,
-    fontSize: 16,
+  statUnit: {
+    fontSize: 9,
     color: '#8a8a8a',
-  },
-  errorText: {
-    fontSize: 16,
-    color: '#ff6b6b',
-    textAlign: 'center',
-    paddingHorizontal: 32,
   },
   footer: {
-    fontSize: 12,
-    color: '#6b5b95',
+    fontSize: 11,
+    color: '#484f58',
     textAlign: 'center',
     fontStyle: 'italic',
-    marginTop: 16,
-    letterSpacing: 2,
+  },
+  errorText: {
+    color: '#ff6b6b',
+    textAlign: 'center',
+    fontSize: 16,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.8)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  modalContent: {
+    backgroundColor: '#161b22',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#30363d',
+    padding: 24,
+    width: '100%',
+    maxWidth: 400,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#ffffff',
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  modalText: {
+    fontSize: 14,
+    color: '#8a8a8a',
+    marginBottom: 24,
+    textAlign: 'center',
+  },
+  modalButton: {
+    backgroundColor: '#6b5b95',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 12,
+  },
+  modalButtonSecondary: {
+    backgroundColor: 'rgba(138, 138, 138, 0.2)',
+  },
+  modalButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });
