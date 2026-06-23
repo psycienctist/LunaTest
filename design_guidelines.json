@@ -1,0 +1,99 @@
+{
+  "theme_and_archetype": {
+    "domain": "Astronomy / Science",
+    "theme": "DARK",
+    "archetype": "Archetype 2 (Performance Pro) / Night Vision Tactical Variant",
+    "reasoning": "Target users are amateur astronomers and stargazers. The user explicitly requested a dark blue/black baseline with red/orange dimmed UI elements to preserve night vision. The interface must act as a 'Control Room' for quick positional data."
+  },
+  "colors": {
+    "background_base": "#020617",
+    "surface": "#0f172a",
+    "surface_elevated": "#1e293b",
+    "border": "#334155",
+    "text_primary": "#cbd5e1",
+    "text_secondary": "#64748b",
+    "accent_primary": "#ef4444",
+    "accent_secondary": "#f97316",
+    "accent_muted": "#7f1d1d",
+    "chart_grid": "#334155",
+    "chart_lines": [
+      "#ef4444",
+      "#f97316",
+      "#eab308",
+      "#10b981",
+      "#3b82f6",
+      "#8b5cf6",
+      "#ec4899"
+    ]
+  },
+  "typography": {
+    "headings": {
+      "family": "Outfit",
+      "weights": ["400", "600"],
+      "usage": "Used for widget titles, section headers, and UI labels."
+    },
+    "body": {
+      "family": "IBM Plex Mono",
+      "weights": ["400", "500", "600"],
+      "usage": "MANDATORY for all numerical data, coordinates (RA/Dec, Alt/Az), times, and charts to ensure tabular alignment and technical precision."
+    },
+    "scale": {
+      "h1": "text-2xl sm:text-3xl tracking-tighter font-semibold",
+      "h2": "text-lg sm:text-xl tracking-tight",
+      "data_large": "text-3xl sm:text-4xl tracking-tighter font-mono text-red-500",
+      "body": "text-sm font-mono text-slate-300",
+      "labels": "text-xs tracking-[0.2em] uppercase font-sans text-slate-500"
+    }
+  },
+  "spacing_and_layout": {
+    "strategy": "The 'Control Room' Grid Protocol",
+    "base_grid": "grid-cols-1 md:grid-cols-4 lg:grid-cols-12",
+    "gap": "gap-4",
+    "card_style": "Grid Borders (The 'Technical' Look). Use sharp edges (rounded-md). Expose the skeleton with 1px border-slate-800. Backgrounds should be bg-slate-900/50.",
+    "padding": "p-4 or p-6 for widgets"
+  },
+  "components_strategy": {
+    "html_elements": "Use pure HTML/Tailwind for structural dashboard grid.",
+    "shadcn_ui": "Use Shadcn components for Select, Calendar, Popover, Table, Tabs. CRITICAL: Override default Vercel look. Force dark mode. Remove soft shadows, use 1px solid borders (border-slate-800).",
+    "charts": "Recharts for Altitude-vs-time. X-axis: Time, Y-axis: Altitude (-90 to 90). Use dark slate grid lines, red/orange/yellow strokes for data lines. Force dark mode tooltips with red borders to maintain night vision.",
+    "icons": "Phosphor Icons (@phosphor-icons/react) - Duotone weight for technical clarity.",
+    "tables": "Dense rows. Text left-aligned for labels, right-aligned for numerical data (Alt/Az, RA/Dec). Use font-mono for all table cells."
+  },
+  "motion_and_interaction": {
+    "hover_states": "Hovering over interactive elements should brighten the text to text-red-400 or text-orange-400 (never pure white, to preserve night vision). Backgrounds can slightly lighten to bg-slate-800.",
+    "transitions": "Subtle and fast (150ms). No large flashy animations or bright flashes.",
+    "focus_states": "focus:ring-1 focus:ring-red-900 focus:outline-none"
+  },
+  "testing_requirements": {
+    "attributes": "All interactive and key informational elements MUST include a data-testid attribute. Format: kebab-case, role-based (e.g., data-testid=\"location-input\", data-testid=\"planet-row-mars\")."
+  },
+  "assets_and_media": {
+    "images": [
+      {
+        "category": "background",
+        "url": "https://images.unsplash.com/photo-1475274047050-1d0c0975c63e?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMzN8MHwxfHNlYXJjaHwxfHxzdGFycnklMjBuaWdodCUyMHNreSUyMGRhcmslMjBhYnN0cmFjdHxlbnwwfHx8fDE3ODIyMjEwMjF8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Deep dark starry night background. Use with heavy black/blue overlay (bg-slate-950/90) so it provides subtle texture without interfering with data readability."
+      },
+      {
+        "category": "moon_phase",
+        "url": "https://images.unsplash.com/photo-1522030299830-16b8d3d049fe?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1Nzd8MHwxfHNlYXJjaHwxfHxtb29uJTIwdGV4dHVyZXxlbnwwfHx8fDE3ODIyMjEwMjF8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Full moon texture to be used in the moon phase display widget (can be clipped or masked depending on the phase)."
+      }
+    ]
+  },
+  "installation_commands": [
+    "yarn add @phosphor-icons/react",
+    "yarn add recharts",
+    "yarn add date-fns"
+  ],
+  "implementation_instructions_for_main_agent": [
+    "Force dark mode across the entire app. Add 'dark' class to html/body if needed.",
+    "Apply Archetype 2 Night Vision design. The UI should look like a tactical control room dashboard.",
+    "Ensure 'Outfit' font is loaded for headings and 'IBM Plex Mono' for body/tables.",
+    "Build the dashboard grid using col-span logic. Example: Location/Time config in a top bar, Sun/Moon widget (col-span-4), Planets table (col-span-8), Alt-vs-time chart (col-span-12).",
+    "Location picker should have inputs for Lat/Long and a mockable city autocomplete.",
+    "Timezone picker should allow selection of UTC offset or IANA tz.",
+    "Moon phase display should show illumination %.",
+    "Use data-testid on every interactive element and data row."
+  ]
+}
