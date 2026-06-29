@@ -50,7 +50,9 @@
         {
           "locationAlwaysAndWhenInUsePermission": "Show accurate moonrise and moonset times for your location"
         }
-      ]
+      ],
+      "expo-web-browser",
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true
